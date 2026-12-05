@@ -276,8 +276,39 @@ def test_curl_bash_preferred_over_powershell(monkeypatch):
         return None
 
     monkeypatch.setattr(jbang_impl.shutil, "which", which)
+    monkeypatch.setattr(jbang_impl.platform, "system", lambda: "Linux")
     command = jbang_impl._getCommandLine(["--version"])
     assert command == "curl -Ls https://sh.jbang.dev | bash -s - --version"
+
+
+def test_windows_prefers_powershell_over_curl_bash(monkeypatch):
+    """On Windows, bash on PATH is usually the WSL launcher (System32\\bash.exe).
+
+    curl|bash would then install and run a Linux jbang inside WSL, so the
+    PowerShell bootstrap must win when it is available.
+    """
+    def which(cmd):
+        if cmd in ("curl", "bash", "powershell"):
+            return cmd
+        return None
+
+    monkeypatch.setattr(jbang_impl.shutil, "which", which)
+    monkeypatch.setattr(jbang_impl.platform, "system", lambda: "Windows")
+    script = _decode_powershell_script(jbang_impl._getCommandLine(["--version"]))
+    assert script == 'iex "& { $(iwr -useb https://ps.jbang.dev) } \'--version\'"'
+
+
+def test_windows_without_powershell_falls_back_to_curl_bash(monkeypatch):
+    """curl|bash is still used on Windows when PowerShell is missing."""
+    def which(cmd):
+        if cmd in ("curl", "bash"):
+            return cmd
+        return None
+
+    monkeypatch.setattr(jbang_impl.shutil, "which", which)
+    monkeypatch.setattr(jbang_impl.platform, "system", lambda: "Windows")
+    command = jbang_impl._getCommandLine(["--version"])
+    assert command.startswith("curl -Ls https://sh.jbang.dev | bash -s - ")
 
 
 def test_exec_runs_expanded_powershell_command(monkeypatch):

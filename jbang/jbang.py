@@ -174,8 +174,12 @@ def _getCommandLine(args: Union[str, List[str]]) -> Optional[str]:
         log.debug(f"found existing jbang installation at: {path}")
         return " ".join([path, argLine])
     
-    # Try no-install options
-    if shutil.which('curl') and shutil.which('bash'):
+    # Try no-install options.
+    # On Windows the bash found on PATH is usually C:\Windows\System32\bash.exe,
+    # the WSL launcher. It would install and run a Linux jbang inside WSL,
+    # where Windows paths and the Windows JDK mean nothing, so use PowerShell.
+    isWindows = platform.system() == 'Windows'
+    if not (isWindows and shutil.which('powershell')) and shutil.which('curl') and shutil.which('bash'):
         log.debug("running jbang using curl and bash")
         return " ".join(["curl -Ls https://sh.jbang.dev | bash -s -", argLine])
     elif shutil.which('powershell'):
