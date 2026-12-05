@@ -298,6 +298,22 @@ def test_windows_prefers_powershell_over_curl_bash(monkeypatch):
     assert script == 'iex "& { $(iwr -useb https://ps.jbang.dev) } \'--version\'"'
 
 
+def test_pwsh_preferred_over_windows_powershell(monkeypatch):
+    """powershell.exe launched from pwsh loads pwsh's Archive module and
+    cannot unzip jbang, so pwsh must win when both are available.
+    """
+    def which(cmd):
+        if cmd in ("pwsh", "powershell"):
+            return cmd
+        return None
+
+    monkeypatch.setattr(jbang_impl.shutil, "which", which)
+    command = jbang_impl._getCommandLine(["--version"])
+    assert command.startswith("pwsh -NoProfile -EncodedCommand ")
+    script = _decode_powershell_script("powershell" + command[len("pwsh"):])
+    assert script == 'iex "& { $(iwr -useb https://ps.jbang.dev) } \'--version\'"'
+
+
 def test_windows_without_powershell_falls_back_to_curl_bash(monkeypatch):
     """curl|bash is still used on Windows when PowerShell is missing."""
     def which(cmd):
