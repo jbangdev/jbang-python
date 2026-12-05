@@ -129,7 +129,7 @@ def _quotePowerShellArgument(arg: str) -> str:
     return _escapePowerShellDoubleQuoted(literal)
 
 
-def _powershellNoInstallCommand(argLine: str) -> str:
+def _powershellNoInstallCommand(argLine: str, powershell: str = 'powershell') -> str:
     """Build the Windows no-install command with ``argLine`` expanded.
 
     ``-EncodedCommand`` carries the script as UTF-16LE base64 so cmd.exe
@@ -143,7 +143,21 @@ def _powershellNoInstallCommand(argLine: str) -> str:
     )
     log.debug("PowerShell no-install script: %s", script)
     encoded = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
-    return 'powershell -NoProfile -EncodedCommand ' + encoded
+    return powershell + ' -NoProfile -EncodedCommand ' + encoded
+
+
+def _findPowerShell() -> Optional[str]:
+    """Prefer PowerShell 7 (pwsh) over Windows PowerShell 5.1.
+
+    powershell.exe started from pwsh inherits pwsh's PSModulePath and loads
+    the PowerShell 7 Microsoft.PowerShell.Archive module. Its Expand-Archive
+    then fails with 'Cannot find an overload for "ExtractToDirectory"', so the
+    bootstrap cannot unzip jbang. pwsh does not have that problem.
+    """
+    for cmd in ('pwsh', 'powershell'):
+        if shutil.which(cmd):
+            return cmd
+    return None
 
 
 def _getCommandLine(args: Union[str, List[str]]) -> Optional[str]:
@@ -174,12 +188,17 @@ def _getCommandLine(args: Union[str, List[str]]) -> Optional[str]:
         log.debug(f"found existing jbang installation at: {path}")
         return " ".join([path, argLine])
     
-    # Try no-install options
-    if shutil.which('curl') and shutil.which('bash'):
+    # Try no-install options.
+    # On Windows the bash found on PATH is usually C:\Windows\System32\bash.exe,
+    # the WSL launcher. It would install and run a Linux jbang inside WSL,
+    # where Windows paths and the Windows JDK mean nothing, so use PowerShell.
+    isWindows = platform.system() == 'Windows'
+    powershell = _findPowerShell()
+    if not (isWindows and powershell) and shutil.which('curl') and shutil.which('bash'):
         log.debug("running jbang using curl and bash")
         return " ".join(["curl -Ls https://sh.jbang.dev | bash -s -", argLine])
-    elif shutil.which('powershell'):
-        log.debug("running jbang using PowerShell")
+    elif powershell:
+        log.debug(f"running jbang using {powershell}")
         # Expand argLine into the PowerShell script. A single-quoted command
         # string leaves the literal "$argLine", which PowerShell treats as an
         # empty variable, so the real arguments never reach jbang.
@@ -190,7 +209,7 @@ def _getCommandLine(args: Union[str, List[str]]) -> Optional[str]:
             psArgLine = argLine
         else:
             psArgLine = ' '.join(_quotePowerShellArgument(arg) for arg in args)
-        return _powershellNoInstallCommand(psArgLine)
+        return _powershellNoInstallCommand(psArgLine, powershell)
     else:
         log.debug("no jbang installation found")
         return None
